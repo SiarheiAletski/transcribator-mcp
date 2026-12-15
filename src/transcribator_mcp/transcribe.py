@@ -1,6 +1,7 @@
 import gc
 import os
 import threading
+import time
 from pathlib import Path
 
 import psutil
@@ -17,7 +18,7 @@ PROMPT_WARN_CHARS = 600
 
 _MODELS = {}
 _STATE_LOCK = threading.Lock()
-_STATE = {"timer": None, "busy": 0, "generation": 0}
+_STATE = {"timer": None, "busy": 0, "generation": 0, "unload_at": None}
 _RUN_LOCK = threading.Lock()
 DEFAULT_IDLE_SECONDS = 300.0
 MODEL_INT8_GB = {
@@ -51,6 +52,7 @@ def unload_models(generation=None):
         had = bool(_MODELS)
         _MODELS.clear()
         _STATE["timer"] = None
+        _STATE["unload_at"] = None
     if had:
         gc.collect()
         log("Whisper model unloaded from memory")
@@ -65,6 +67,7 @@ def _schedule_unload_locked():
     timer = threading.Timer(idle_seconds(), unload_models, args=(_STATE["generation"],))
     timer.daemon = True
     _STATE["timer"] = timer
+    _STATE["unload_at"] = time.time() + idle_seconds()
     timer.start()
 
 
@@ -76,6 +79,7 @@ def _begin_use():
         if timer is not None:
             timer.cancel()
             _STATE["timer"] = None
+        _STATE["unload_at"] = None
 
 
 def _end_use():
@@ -83,6 +87,16 @@ def _end_use():
         _STATE["busy"] -= 1
         if not _STATE["busy"] and _MODELS:
             _schedule_unload_locked()
+
+
+def status():
+    with _STATE_LOCK:
+        loaded = [
+            {"name": n, "device": d, "compute_type": c, "estimated_bytes": estimate_model_bytes(n, c)}
+            for n, d, c in _MODELS
+        ]
+        return {"loaded": loaded, "busy": _STATE["busy"] > 0, "unload_at": _STATE["unload_at"],
+                "idle_seconds": idle_seconds()}
 
 
 def device_settings():

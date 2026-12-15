@@ -74,12 +74,30 @@ uvx transcribator-mcp --download-model small
 | `TRANSCRIBATOR_GLOSSARY` | empty | Default glossary (comma-separated terms) used when `glossary` is not passed. |
 | `TRANSCRIBATOR_GLOSSARY_FILE` | empty | Absolute path to a UTF-8 text file with the default glossary (used if `TRANSCRIBATOR_GLOSSARY` is empty). |
 | `TRANSCRIBATOR_SKIP_MEMORY_CHECK` | unset | Set to `1` to skip the free-memory check done before loading a Whisper model on CPU. |
+| `TRANSCRIBATOR_PANEL` | unset | Set to `1` (or pass `--panel`) to start the local control panel together with the server. |
+| `TRANSCRIBATOR_PANEL_PORT` | `8765` | Port of the control panel on `127.0.0.1`; if it is busy a free port is used. The URL is printed to stderr. |
 | `TRANSCRIBATOR_CACHE` | per-user cache dir | Override the cache location. |
 | `TRANSCRIBATOR_FFMPEG` | `ffmpeg` from `PATH` | Full path to the fallback ffmpeg binary. |
 
 Default cache location (`transcribator-mcp` folder): `~/Library/Caches/transcribator-mcp` on macOS, `%LOCALAPPDATA%\transcribator-mcp\Cache` on Windows. It holds models, audio, transcripts, frames and clips; delete it any time.
 
 Logs go to stderr only; stdout is the MCP channel.
+
+## Control panel
+
+With `TRANSCRIBATOR_PANEL=1` the server also serves a small web page on `http://127.0.0.1:8765/` (localhost only, no extra dependencies). It shows the loaded Whisper model, its idle-unload countdown, memory use, cache sizes, processed videos and downloaded models, and has buttons to unload the model, delete one video's cached data, clear frames/clips/all videos data, and delete a downloaded model. Changing actions require a per-run token and a local `Host` header. Each running server process (for example one per Claude session) has its own panel; with several processes the later ones use a free port, check the log line `Control panel: http://...`.
+
+```json
+{
+  "mcpServers": {
+    "transcribator": {
+      "command": "uvx",
+      "args": ["transcribator-mcp"],
+      "env": { "TRANSCRIBATOR_PANEL": "1" }
+    }
+  }
+}
+```
 
 ## Memory
 

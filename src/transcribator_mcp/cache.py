@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -101,3 +102,34 @@ def save_json(path, data):
     tmp = tmp_path(path)
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
+
+
+def dir_size(path):
+    path = Path(path)
+    if not path.exists():
+        return 0
+    if path.is_file():
+        return path.stat().st_size
+    total = 0
+    seen = set()
+    for item in path.rglob("*"):
+        try:
+            if not item.is_file():
+                continue
+            real = item.resolve()
+            if real in seen:
+                continue
+            seen.add(real)
+            total += real.stat().st_size
+        except OSError:
+            pass
+    return total
+
+
+def remember_video(video_hash, path):
+    meta = video_dir(video_hash) / "meta.json"
+    previous = load_json(meta) or {}
+    path = str(path)
+    if previous.get("path") == path and time.time() - previous.get("last_used", 0) < 60:
+        return
+    save_json(meta, {"path": path, "name": Path(path).name, "last_used": time.time()})

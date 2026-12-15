@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import os
 import sys
 
 from mcp.server.fastmcp import FastMCP
@@ -22,7 +23,9 @@ mcp = FastMCP(
 
 def _prepare(video_path):
     path = cache.resolve_video(video_path)
-    return path, cache.file_hash(path)
+    video_hash = cache.file_hash(path)
+    cache.remember_video(video_hash, path)
+    return path, video_hash
 
 
 def _frames_for_mode(path, video_hash, mode, interval, threshold, min_gap, max_frames,
@@ -179,6 +182,7 @@ def main():
         except Exception:
             pass
     parser = argparse.ArgumentParser(prog="transcribator-mcp")
+    parser.add_argument("--panel", action="store_true", help="start the local control panel (same as TRANSCRIBATOR_PANEL=1)")
     parser.add_argument("--download-model", metavar="NAME", help="download a Whisper model into the cache and exit")
     args = parser.parse_args()
     if args.download_model:
@@ -186,6 +190,10 @@ def main():
         log("Model ready")
         return
     log(f"Starting MCP server; cache dir: {cache.cache_root()}")
+    if args.panel or os.environ.get("TRANSCRIBATOR_PANEL", "").strip().lower() in ("1", "true", "yes"):
+        from . import panel
+
+        panel.start()
     mcp.run(transport="stdio")
 
 
