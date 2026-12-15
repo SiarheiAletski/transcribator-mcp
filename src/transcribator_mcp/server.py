@@ -113,7 +113,13 @@ async def build_timeline(video_path: str, language: str = "auto", model: str = "
         info = media.probe(path)
         if not info["has_video"]:
             raise TranscribatorError(f"'{path.name}' has no video track")
-        speech = stt.transcribe_video(path, video_hash, language, model, glossary)
+        audio_available = True
+        try:
+            speech = stt.transcribe_video(path, video_hash, language, model, glossary)
+        except media.NoAudioError:
+            audio_available = False
+            log("No audio track: building the timeline from visual changes only")
+            speech = {"language": None, "duration": round(info["duration"] or 0.0, 2), "segments": []}
         scenes = media.pick_scenes(media.scene_scores(path, video_hash), scene_threshold, min_scene_gap)
         scene_times = [s["time"] for s in scenes]
         planned = timeline.plan_frame_times(speech["segments"], scene_times)
@@ -135,6 +141,7 @@ async def build_timeline(video_path: str, language: str = "auto", model: str = "
             "frames": len(frames),
             "truncated_frames": truncated,
             "timeline_json": str(json_path),
+            "has_audio": audio_available,
         }
         if output in ("markdown", "both"):
             result["markdown"] = timeline.render_markdown(events)

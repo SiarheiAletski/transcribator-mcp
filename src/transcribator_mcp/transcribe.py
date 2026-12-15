@@ -15,7 +15,8 @@ PROMPT_WARN_CHARS = 600
 
 _MODELS = {}
 _STATE_LOCK = threading.Lock()
-_STATE = {"timer": None, "busy": 0}
+_STATE = {"timer": None, "busy": 0, "generation": 0}
+_RUN_LOCK = threading.Lock()
 DEFAULT_IDLE_SECONDS = 300.0
 
 
@@ -29,8 +30,10 @@ def idle_seconds():
         return DEFAULT_IDLE_SECONDS
 
 
-def unload_models():
+def unload_models(generation=None):
     with _STATE_LOCK:
+        if generation is not None and generation != _STATE["generation"]:
+            return False
         if _STATE["busy"]:
             _schedule_unload_locked()
             return False
@@ -47,7 +50,8 @@ def _schedule_unload_locked():
     timer = _STATE["timer"]
     if timer is not None:
         timer.cancel()
-    timer = threading.Timer(idle_seconds(), unload_models)
+    _STATE["generation"] += 1
+    timer = threading.Timer(idle_seconds(), unload_models, args=(_STATE["generation"],))
     timer.daemon = True
     _STATE["timer"] = timer
     timer.start()
@@ -56,6 +60,7 @@ def _schedule_unload_locked():
 def _begin_use():
     with _STATE_LOCK:
         _STATE["busy"] += 1
+        _STATE["generation"] += 1
         timer = _STATE["timer"]
         if timer is not None:
             timer.cancel()
@@ -167,15 +172,17 @@ def transcribe_video(path, video_hash, language="auto", model="small", glossary=
     prompt = effective_prompt(glossary)
     key = cache.params_key(language=language or "auto", model=model, prompt=prompt, vad=True)
     cache_path = cache.json_cache_path(video_hash, "transcript", key)
-    cached = cache.load_json(cache_path)
-    if cached is not None:
-        log("Transcript served from cache")
-        return cached
-    wav_path = media.extract_audio(path, video_hash)
-    _begin_use()
-    try:
-        result = run_whisper(load_model(model), wav_path, language, prompt)
-    finally:
-        _end_use()
-    cache.save_json(cache_path, result)
-    return result
+    with cache.locked("transcript", video_hash, key):
+        cached = cache.load_json(cache_path)
+        if cached is not None:
+            log("Transcript served from cache")
+            return cached
+        wav_path = media.extract_audio(path, video_hash)
+        with _RUN_LOCK:
+            _begin_use()
+            try:
+                result = run_whisper(load_model(model), wav_path, language, prompt)
+            finally:
+                _end_use()
+        cache.save_json(cache_path, result)
+        return result

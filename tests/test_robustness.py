@@ -180,3 +180,73 @@ def test_idle_seconds_parsing(monkeypatch):
     assert transcribe.idle_seconds() == 0.0
     monkeypatch.setenv("TRANSCRIBATOR_MODEL_IDLE_SECONDS", "abc")
     assert transcribe.idle_seconds() == 300.0
+
+
+def test_stale_timer_generation_is_ignored(monkeypatch):
+    monkeypatch.setattr(transcribe, "_MODELS", {("small", "cpu", "int8"): object()})
+    stale = transcribe._STATE["generation"]
+    transcribe._begin_use()
+    transcribe._end_use()
+    assert transcribe.unload_models(stale) is False
+    assert transcribe._MODELS
+    transcribe._STATE["timer"].cancel()
+    assert transcribe.unload_models(transcribe._STATE["generation"]) is True
+
+
+def test_parallel_identical_transcriptions_run_once(sample_video, monkeypatch):
+    import threading
+    import time
+
+    calls = []
+
+    def fake_run(model, wav_path, language, prompt):
+        calls.append(1)
+        time.sleep(0.3)
+        return {"language": "en", "duration": 6.0, "segments": []}
+
+    monkeypatch.setattr(transcribe, "run_whisper", fake_run)
+    monkeypatch.setattr(transcribe, "load_model", lambda name: object())
+    path = cache.resolve_video(sample_video)
+    video_hash = cache.file_hash(path)
+    threads = [threading.Thread(target=transcribe.transcribe_video, args=(path, video_hash, "auto", "small", "")) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(calls) == 1
+
+
+def test_different_models_do_not_run_concurrently(sample_video, monkeypatch):
+    import threading
+    import time
+
+    active = []
+    peak = []
+
+    def fake_run(model, wav_path, language, prompt):
+        active.append(1)
+        peak.append(len(active))
+        time.sleep(0.2)
+        active.pop()
+        return {"language": "en", "duration": 6.0, "segments": []}
+
+    monkeypatch.setattr(transcribe, "run_whisper", fake_run)
+    monkeypatch.setattr(transcribe, "load_model", lambda name: object())
+    path = cache.resolve_video(sample_video)
+    video_hash = cache.file_hash(path)
+    threads = [threading.Thread(target=transcribe.transcribe_video, args=(path, video_hash, "auto", m, "")) for m in ("small", "medium")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert max(peak) == 1
+
+
+def test_build_timeline_without_audio(silent_video):
+    from transcribator_mcp import server
+
+    result = asyncio.run(server.build_timeline(str(silent_video), output="both"))
+    assert result["has_audio"] is False
+    assert result["speech_segments"] == 0
+    assert result["scene_changes"] == 2
+    assert "scene change" in result["markdown"]
