@@ -40,10 +40,10 @@ claude mcp add transcribator -- uvx transcribator-mcp
 `uvx transcribator-mcp` only works once the package is on PyPI. Until then run it straight from the repository:
 
 ```bash
-claude mcp add transcribator -- uvx --from git+<REPOSITORY_URL> transcribator-mcp
+claude mcp add transcribator -- uvx --from git+https://github.com/SiarheiAletski/transcribator-mcp transcribator-mcp
 ```
 
-In `.mcp.json` use `"args": ["--from", "git+<REPOSITORY_URL>", "transcribator-mcp"]`.
+In `.mcp.json` use `"args": ["--from", "git+https://github.com/SiarheiAletski/transcribator-mcp", "transcribator-mcp"]`.
 
 ### From a local checkout
 
