@@ -199,7 +199,7 @@ def test_parallel_identical_transcriptions_run_once(sample_video, monkeypatch):
 
     calls = []
 
-    def fake_run(model, wav_path, language, prompt):
+    def fake_run(model, wav_path, language, prompt, progress=None):
         calls.append(1)
         time.sleep(0.3)
         return {"language": "en", "duration": 6.0, "segments": []}
@@ -223,7 +223,7 @@ def test_different_models_do_not_run_concurrently(sample_video, monkeypatch):
     active = []
     peak = []
 
-    def fake_run(model, wav_path, language, prompt):
+    def fake_run(model, wav_path, language, prompt, progress=None):
         active.append(1)
         peak.append(len(active))
         time.sleep(0.2)

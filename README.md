@@ -10,12 +10,18 @@ MCP server (stdio) that gives Claude the **speech transcript** and **key frames*
 
 | Tool | Purpose |
 | --- | --- |
-| `build_timeline(video_path, language="auto", model="small", glossary="")` | Main tool. Merges speech segments, scene-change markers and the nearest frame into one ordered timeline. Returns markdown lines like `0:42 — says: "..." — frame: <path>` plus a path to the full JSON. Frames are file paths, never image bytes: open them with a file-reading tool. |
+| `build_timeline(video_path, language="auto", model="small", glossary="")` | Main tool. Merges speech segments, scene-change markers and the nearest frame into one ordered timeline. Returns markdown lines like `0:42 — says: "..." — frame: <path>` plus a path to the full JSON. Frames are file paths, never image bytes: open them with a file-reading tool. Also saves a Markdown report with embedded frames (`report_path`); pass `report_dir` to export a self-contained copy there (`<video>.timeline.md` plus a `<video>.timeline_frames/` folder with relative links), handy to attach to a ticket or commit. |
 | `transcribe(video_path, language="auto", model="small", glossary="")` | Segments `[{start, end, text}]` in seconds. The glossary is passed to Whisper as `initial_prompt` to fix domain terms and names. There is no built-in glossary: pass one per call, or set a default with `TRANSCRIBATOR_GLOSSARY` / `TRANSCRIBATOR_GLOSSARY_FILE`. |
 | `extract_keyframes(video_path, mode="segments"\|"scene"\|"interval", ...)` | Saves frames as JPG/PNG and returns timestamps. `segments`: one frame at the start of each speech segment; `scene`: frames at abrupt visual changes (`threshold`, `min_gap`); `interval`: every `interval` seconds. Frames are decoded, so sparse codec I-frames do not matter. |
 | `extract_audio(video_path)` | 16 kHz mono WAV in the cache directory. |
 | `unload_model()` | Frees the Whisper model from RAM immediately (it also unloads itself after 5 idle minutes). The next transcription reloads it. |
 | `cut_clip(video_path, start, end, kind="audio"\|"video")` | Clip between `start` and `end` (seconds, `MM:SS` or `HH:MM:SS`); audio gives WAV, video gives H.264/AAC MP4. |
+
+## Progress and reports
+
+Long operations (transcription, scene scanning, frame grabbing) send MCP progress notifications (0-100 with a message such as `Transcribing 99s of 123s`) to clients that ask for them; updates are throttled to about two per second. Clients that do not request progress are unaffected, and stderr/the control panel still show activity.
+
+`build_timeline` always writes a Markdown report next to its JSON in the cache, and with `report_dir` also exports a portable copy. Export to Word is not implemented; the Markdown opens in any editor and converts with tools such as pandoc.
 
 ## Install and run
 

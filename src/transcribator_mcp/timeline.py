@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from urllib.parse import quote
 
 from .timefmt import format_time
 
@@ -78,3 +80,39 @@ def render_markdown(events):
 
 def dumps_compact(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+
+
+def render_report(video_name, duration, language, events, link=None):
+    link = link or (lambda path: f"<{path}>")
+    speech = [e for e in events if e["kind"] == "speech"]
+    scenes = [e for e in events if e["kind"] == "scene"]
+    lines = [
+        f"# Timeline: {video_name}",
+        "",
+        f"- Duration: {format_time(duration or 0)}",
+        f"- Language: {language or 'n/a'}",
+        f"- Speech segments: {len(speech)}",
+        f"- Scene changes: {len(scenes)}",
+        "",
+        "## Timeline",
+        "",
+    ]
+    for event in events:
+        stamp = format_time(event["t"])
+        if event["kind"] == "speech":
+            lines.append(f"- **{stamp}** — {event['text']}")
+        else:
+            lines.append(f"- **{stamp}** — scene change")
+        if event.get("frame"):
+            lines.append(f"  ![frame at {stamp}]({link(event['frame'])})")
+    if speech:
+        lines += ["", "## Transcript", ""]
+        lines += [f"[{format_time(e['t'])}] {e['text']}" for e in speech]
+    return "\n".join(lines) + "\n"
+
+
+def relative_link(folder_name):
+    def make(path):
+        return f"{quote(folder_name)}/{quote(Path(path).name)}"
+
+    return make

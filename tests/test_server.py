@@ -4,7 +4,7 @@ from transcribator_mcp import server, transcribe
 
 
 def test_build_timeline_end_to_end_with_mocked_speech(sample_video, monkeypatch):
-    def fake(path, video_hash, language, model, glossary):
+    def fake(path, video_hash, language, model, glossary, progress=None):
         return {"language": "en", "duration": 6.0,
                 "segments": [{"start": 0.5, "end": 1.5, "text": "first"},
                              {"start": 3.0, "end": 4.0, "text": "second"}]}

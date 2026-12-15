@@ -208,12 +208,13 @@ def wav_duration(wav_path):
         return wav.getnframes() / wav.getframerate()
 
 
-def _scene_scores_pyav(path, step):
+def _scene_scores_pyav(path, step, progress=None):
     with av.open(str(path)) as container:
         if not container.streams.video:
             raise TranscribatorError(f"'{path.name}' has no video track")
         stream = container.streams.video[0]
         _cc(stream).thread_type = "AUTO"
+        total_duration = float(container.duration) / av.time_base if container.duration else None
         scores = []
         previous = None
         next_sample = 0.0
@@ -222,6 +223,8 @@ def _scene_scores_pyav(path, step):
             if ft + 1e-6 < next_sample:
                 continue
             next_sample = ft + step
+            if progress and total_duration:
+                progress(min(ft / total_duration, 1.0), "Scanning for visual changes")
             small = frame.reformat(width=SCENE_SIZE[0], height=SCENE_SIZE[1], format="gray").to_ndarray()
             small = small.astype(np.int16)
             if previous is not None:
@@ -230,7 +233,7 @@ def _scene_scores_pyav(path, step):
         return scores
 
 
-def _scene_scores_ffmpeg(path, step):
+def _scene_scores_ffmpeg(path, step, progress=None):
     exe = find_ffmpeg()
     if not exe:
         raise TranscribatorError("PyAV could not decode the video and no system ffmpeg was found")
@@ -254,11 +257,13 @@ def _scene_scores_ffmpeg(path, step):
             scores.append([round(index * step, 3), float(np.abs(current - previous).mean() / 255.0)])
         previous = current
         index += 1
+        if progress and index % 20 == 0:
+            progress(0.5, "Scanning for visual changes")
     process.wait()
     return scores
 
 
-def scene_scores(path, video_hash, step=0.25):
+def scene_scores(path, video_hash, step=0.25, progress=None):
     key = cache.params_key(step=step, size=SCENE_SIZE)
     cache_path = cache.json_cache_path(video_hash, "scenescores", key)
     with cache.locked("scenes", video_hash, key):
@@ -267,10 +272,10 @@ def scene_scores(path, video_hash, step=0.25):
             return cached
         log(f"Scanning {path.name} for visual changes (step {step}s)")
         try:
-            scores = _scene_scores_pyav(path, step)
+            scores = _scene_scores_pyav(path, step, progress)
         except PYAV_ERRORS as error:
             log(f"PyAV video decoding failed ({error}); falling back to ffmpeg")
-            scores = _scene_scores_ffmpeg(path, step)
+            scores = _scene_scores_ffmpeg(path, step, progress)
         cache.save_json(cache_path, scores)
         return scores
 
@@ -302,7 +307,7 @@ def _save_frame(frame, out_path, max_width, image_format):
     os.replace(tmp, out_path)
 
 
-def _grab_pyav(path, todo, max_width, image_format):
+def _grab_pyav(path, todo, max_width, image_format, progress=None):
     with av.open(str(path)) as container:
         if not container.streams.video:
             raise TranscribatorError(f"'{path.name}' has no video track")
@@ -312,7 +317,9 @@ def _grab_pyav(path, todo, max_width, image_format):
         position = None
         held = None
         held_time = None
-        for t, out_path in todo:
+        for number, (t, out_path) in enumerate(todo, 1):
+            if progress:
+                progress(number / len(todo), f"Grabbing frame {number} of {len(todo)}")
             if held is not None and held_time >= t:
                 _save_frame(held, out_path, max_width, image_format)
                 continue
@@ -339,8 +346,10 @@ def _grab_pyav(path, todo, max_width, image_format):
             _save_frame(chosen, out_path, max_width, image_format)
 
 
-def _grab_ffmpeg(path, todo, max_width, image_format):
-    for t, out_path in todo:
+def _grab_ffmpeg(path, todo, max_width, image_format, progress=None):
+    for number, (t, out_path) in enumerate(todo, 1):
+        if progress:
+            progress(number / len(todo), f"Grabbing frame {number} of {len(todo)}")
         args = ["-ss", f"{t:.3f}", "-i", str(path), "-frames:v", "1"]
         if max_width:
             args += ["-vf", f"scale='min({max_width},iw)':-2"]
@@ -349,7 +358,7 @@ def _grab_ffmpeg(path, todo, max_width, image_format):
         run_ffmpeg(args + [str(out_path)])
 
 
-def grab_frames(path, video_hash, times, max_width=1280, image_format="jpg"):
+def grab_frames(path, video_hash, times, max_width=1280, image_format="jpg", progress=None):
     image_format = "png" if str(image_format).lower() == "png" else "jpg"
     out_dir = cache.subdir("frames", video_hash[:20], f"w{max_width or 0}-{image_format}")
     items = []
@@ -360,10 +369,10 @@ def grab_frames(path, video_hash, times, max_width=1280, image_format="jpg"):
         if todo:
             log(f"Grabbing {len(todo)} frame(s) from {path.name}")
             try:
-                _grab_pyav(path, todo, max_width, image_format)
+                _grab_pyav(path, todo, max_width, image_format, progress)
             except PYAV_ERRORS as error:
                 log(f"PyAV frame grabbing failed ({error}); falling back to ffmpeg")
-                _grab_ffmpeg(path, todo, max_width, image_format)
+                _grab_ffmpeg(path, todo, max_width, image_format, progress)
     return [{"time": t, "path": str(p)} for t, p in items]
 
 

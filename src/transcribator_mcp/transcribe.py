@@ -177,7 +177,7 @@ def effective_prompt(glossary):
     return text if text else default_glossary()
 
 
-def run_whisper(model, wav_path, language, prompt):
+def run_whisper(model, wav_path, language, prompt, progress=None):
     duration = media.wav_duration(wav_path)
     segments = []
     detected = None
@@ -209,6 +209,8 @@ def run_whisper(model, wav_path, language, prompt):
                 if not text or (keep_before is not None and start >= keep_before):
                     continue
                 kept.append({"start": round(start, 2), "end": round(position + seg.end, 2), "text": text})
+                if progress and duration:
+                    progress(min((position + seg.end) / duration, 1.0), f"Transcribing {position + seg.end:.0f}s of {duration:.0f}s")
         except ValueError as error:
             raise TranscribatorError(f"Whisper rejected the request (check the language code '{language}'): {error}") from error
         segments.extend(kept)
@@ -219,7 +221,7 @@ def run_whisper(model, wav_path, language, prompt):
     return {"language": detected, "duration": round(duration, 2), "segments": segments}
 
 
-def transcribe_video(path, video_hash, language="auto", model="small", glossary=""):
+def transcribe_video(path, video_hash, language="auto", model="small", glossary="", progress=None):
     prompt = effective_prompt(glossary)
     key = cache.params_key(language=language or "auto", model=model, prompt=prompt, vad=True)
     cache_path = cache.json_cache_path(video_hash, "transcript", key)
@@ -232,7 +234,9 @@ def transcribe_video(path, video_hash, language="auto", model="small", glossary=
         with _RUN_LOCK:
             _begin_use()
             try:
-                result = run_whisper(load_model(model), wav_path, language, prompt)
+                if progress:
+                    progress(0.0, f"Loading Whisper model '{model}'")
+                result = run_whisper(load_model(model), wav_path, language, prompt, progress)
             finally:
                 _end_use()
         cache.save_json(cache_path, result)

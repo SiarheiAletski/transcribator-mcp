@@ -89,7 +89,7 @@ def test_long_glossary_logs_warning(monkeypatch, capsys):
 def test_transcribe_is_cached_and_mocked(sample_video, monkeypatch):
     calls = []
 
-    def fake_run(model, wav_path, language, prompt):
+    def fake_run(model, wav_path, language, prompt, progress=None):
         calls.append((language, prompt))
         return {"language": "en", "duration": 6.0, "segments": [{"start": 1.0, "end": 2.0, "text": "hi"}]}
 
