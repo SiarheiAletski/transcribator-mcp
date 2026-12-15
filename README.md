@@ -11,7 +11,7 @@ MCP server (stdio) that gives Claude the **speech transcript** and **key frames*
 | Tool | Purpose |
 | --- | --- |
 | `build_timeline(video_path, language="auto", model="small", glossary="")` | Main tool. Merges speech segments, scene-change markers and the nearest frame into one ordered timeline. Returns markdown lines like `0:42 — says: "..." — frame: <path>` plus a path to the full JSON. Frames are file paths, never image bytes: open them with a file-reading tool. |
-| `transcribe(video_path, language="auto", model="small", glossary="")` | Segments `[{start, end, text}]` in seconds. The glossary is passed to Whisper as `initial_prompt` (default: SMPTE, PGStudio, Workspace, Control Panel, LPM, Source Panel, timecode, drop frame). |
+| `transcribe(video_path, language="auto", model="small", glossary="")` | Segments `[{start, end, text}]` in seconds. The glossary is passed to Whisper as `initial_prompt` to fix domain terms and names. There is no built-in glossary: pass one per call, or set a default with `TRANSCRIBATOR_GLOSSARY` / `TRANSCRIBATOR_GLOSSARY_FILE`. |
 | `extract_keyframes(video_path, mode="segments"\|"scene"\|"interval", ...)` | Saves frames as JPG/PNG and returns timestamps. `segments`: one frame at the start of each speech segment; `scene`: frames at abrupt visual changes (`threshold`, `min_gap`); `interval`: every `interval` seconds. Frames are decoded, so sparse codec I-frames do not matter. |
 | `extract_audio(video_path)` | 16 kHz mono WAV in the cache directory. |
 | `unload_model()` | Frees the Whisper model from RAM immediately (it also unloads itself after 5 idle minutes). The next transcription reloads it. |
@@ -71,6 +71,8 @@ uvx transcribator-mcp --download-model small
 | `TRANSCRIBATOR_DEVICE` | `cpu` | faster-whisper device (`cpu`, `cuda`, `auto`). |
 | `TRANSCRIBATOR_COMPUTE_TYPE` | `int8` on CPU, `float16` otherwise | CTranslate2 compute type. |
 | `TRANSCRIBATOR_MODEL_IDLE_SECONDS` | `300` | Unload the Whisper model from RAM after this many idle seconds (any new transcription restarts the countdown); `0` unloads right after each call. |
+| `TRANSCRIBATOR_GLOSSARY` | empty | Default glossary (comma-separated terms) used when `glossary` is not passed. |
+| `TRANSCRIBATOR_GLOSSARY_FILE` | empty | Absolute path to a UTF-8 text file with the default glossary (used if `TRANSCRIBATOR_GLOSSARY` is empty). |
 | `TRANSCRIBATOR_CACHE` | per-user cache dir | Override the cache location. |
 | `TRANSCRIBATOR_FFMPEG` | `ffmpeg` from `PATH` | Full path to the fallback ffmpeg binary. |
 

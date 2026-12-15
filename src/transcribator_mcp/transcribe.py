@@ -1,16 +1,17 @@
 import gc
 import os
 import threading
+from pathlib import Path
 
 from . import cache, media
 from .cache import log
 from .errors import TranscribatorError
 
-DEFAULT_GLOSSARY = "SMPTE, PGStudio, Workspace, Control Panel, LPM, Source Panel, timecode, drop frame"
 CHUNK_SECONDS = 600.0
 CHUNK_OVERLAP_SECONDS = 15.0
 CHUNK_THRESHOLD_SECONDS = 900.0
 PROMPT_TAIL_CHARS = 200
+PROMPT_WARN_CHARS = 600
 
 _MODELS = {}
 _STATE_LOCK = threading.Lock()
@@ -99,15 +100,33 @@ def load_model(name):
         return _MODELS[key]
 
 
+def default_glossary():
+    inline = os.environ.get("TRANSCRIBATOR_GLOSSARY", "").strip()
+    if inline:
+        return inline
+    file_path = os.environ.get("TRANSCRIBATOR_GLOSSARY_FILE", "").strip()
+    if file_path:
+        path = Path(file_path).expanduser()
+        if not path.is_absolute():
+            raise TranscribatorError(f"TRANSCRIBATOR_GLOSSARY_FILE must be an absolute path, got '{file_path}'")
+        try:
+            return path.read_text(encoding="utf-8-sig").strip()
+        except OSError as error:
+            raise TranscribatorError(f"Cannot read TRANSCRIBATOR_GLOSSARY_FILE '{file_path}': {error}") from error
+    return ""
+
+
 def effective_prompt(glossary):
     text = (glossary or "").strip()
-    return text if text else DEFAULT_GLOSSARY
+    return text if text else default_glossary()
 
 
 def run_whisper(model, wav_path, language, prompt):
     duration = media.wav_duration(wav_path)
     segments = []
     detected = None
+    if len(prompt) > PROMPT_WARN_CHARS:
+        log(f"Glossary is {len(prompt)} characters long; Whisper keeps only the last ~224 tokens of the prompt, so earlier terms are ignored")
     lang = None if language in (None, "", "auto") else language
     position = 0.0
     while position < duration:
@@ -122,7 +141,7 @@ def run_whisper(model, wav_path, language, prompt):
             iterator, info = model.transcribe(
                 audio,
                 language=lang or detected,
-                initial_prompt=f"{prompt} {tail}".strip() if tail else prompt,
+                initial_prompt=f"{tail} {prompt}".strip() or None,
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 500},
                 beam_size=5,

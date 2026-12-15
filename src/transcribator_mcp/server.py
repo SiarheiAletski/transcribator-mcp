@@ -72,7 +72,7 @@ async def extract_audio(video_path: str) -> dict:
 async def transcribe(video_path: str, language: str = "auto", model: str = "small",
                      glossary: str = "") -> dict:
     """Transcribe speech in a video with faster-whisper. Returns segments [{start, end, text}] in seconds.
-    glossary is passed to Whisper as the initial prompt (domain terms); empty uses the built-in PGStudio glossary."""
+    glossary is passed to Whisper as the initial prompt (domain terms); empty uses the default from TRANSCRIBATOR_GLOSSARY / TRANSCRIBATOR_GLOSSARY_FILE, if set, otherwise none."""
 
     def work():
         path, video_hash = _prepare(video_path)
