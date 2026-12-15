@@ -35,6 +35,16 @@ winget install --id astral-sh.uv
 claude mcp add transcribator -- uvx transcribator-mcp
 ```
 
+### From GitHub (until the package is published on PyPI)
+
+`uvx transcribator-mcp` only works once the package is on PyPI. Until then run it straight from the repository:
+
+```bash
+claude mcp add transcribator -- uvx --from git+<REPOSITORY_URL> transcribator-mcp
+```
+
+In `.mcp.json` use `"args": ["--from", "git+<REPOSITORY_URL>", "transcribator-mcp"]`.
+
 ### From a local checkout
 
 ```bash
@@ -119,6 +129,10 @@ Example `.mcp.json` entry:
 
 Before a model is loaded on CPU, the server compares an estimate of its size (int8: tiny 0.3 GB, base 0.4, small 0.9, medium 1.5, large 3.0; larger for float16/float32, plus a 30% margin) with the free memory reported by `psutil`, and returns a clear error if it will not fit. Only `small` (0.8 GB) and `medium` (1.4 GB) were measured on macOS; the other sizes are estimates. Unknown model names are not checked.
 
+## License
+
+MIT, see [LICENSE](LICENSE).
+
 ## Development
 
 ```bash
@@ -126,7 +140,7 @@ uv sync
 uv run pytest
 ```
 
-The tests generate a tiny synthetic video with PyAV and mock Whisper, so no model download is needed.
+The tests generate a tiny synthetic video with PyAV and mock Whisper, so no model download is needed. One integration test runs real Whisper on speech synthesised with the macOS `say` command; it is skipped unless the `tiny` model is in the local cache (`uvx transcribator-mcp --download-model tiny`) and on non-macOS systems. A stdio end-to-end test starts the server as a separate process and calls its tools on a silent video.
 
 ## To check on Windows
 

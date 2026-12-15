@@ -14,7 +14,12 @@ def isolated_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(media, "find_ffmpeg", lambda: None)
 
 
-def make_video(path, seconds=6, with_audio=True):
+def make_video(path, seconds=6, with_audio=True, speech_wav=None):
+    speech = None
+    if speech_wav is not None:
+        with wave.open(str(speech_wav), "rb") as handle:
+            speech = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2")
+        seconds = int(np.ceil(len(speech) / 16000)) + 1
     fps = 10
     width, height = 160, 90
     colors = [(200, 30, 30), (30, 200, 30), (30, 30, 200)]
@@ -41,6 +46,9 @@ def make_video(path, seconds=6, with_audio=True):
             samples = int(16000 * seconds)
             t = np.arange(samples) / 16000
             wave_data = (np.sin(2 * np.pi * 440 * t) * 8000).astype(np.int16)
+            if speech is not None:
+                wave_data = np.zeros(samples, dtype=np.int16)
+                wave_data[: len(speech)] = speech
             for offset in range(0, samples, 1024):
                 chunk = wave_data[offset:offset + 1024].reshape(1, -1)
                 frame = av.AudioFrame.from_ndarray(chunk, format="s16", layout="mono")
