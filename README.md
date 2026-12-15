@@ -105,8 +105,9 @@ A small local web page for watching and managing the server. It is off by defaul
 
 ![Control panel with a loaded model](docs/images/panel-model-loaded.png)
 
-The page refreshes every 2 seconds and has five blocks:
+The page refreshes every second and has six blocks:
 
+- **Current operations**: every running tool call (`transcribe`, `build_timeline`, `extract_keyframes`, `extract_audio`, `cut_clip`) with the video name, a progress bar, the current step (for example `Transcribing 80s of 123s`), elapsed time and an estimated time left, plus the ten most recent operations with their duration and result or error. This works with any MCP client, whether or not it displays MCP progress notifications.
 - **Whisper model**: whether a model is loaded (`loaded`, `working` while a transcription runs, or `not loaded`), its device and compute type, an estimate of its memory, and a countdown to the automatic idle unload. **Unload now** frees it immediately; the next transcription reloads it.
 - **Memory**: resident memory of the server process, free and total system memory.
 - **Cache**: location of the cache folder and size of videos data (audio, transcripts, scene scores), frames, clips and models. **Clear all frames**, **Clear all clips** and **Clear all videos data** remove those folders; downloaded models are never touched by these buttons.

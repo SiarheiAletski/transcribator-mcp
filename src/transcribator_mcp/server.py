@@ -8,7 +8,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import Context, FastMCP
 
-from . import cache, media, timeline
+from . import activity, cache, media, timeline
 from . import transcribe as stt
 from .cache import log
 from .errors import TranscribatorError
@@ -24,13 +24,15 @@ mcp = FastMCP(
 )
 
 
-def _make_progress(ctx):
-    if ctx is None:
-        return None
-    loop = asyncio.get_running_loop()
+def _make_progress(ctx, operation=None):
+    loop = asyncio.get_running_loop() if ctx is not None else None
     state = {"last": 0.0}
 
     def report(fraction, message=None):
+        if operation is not None:
+            operation.update(fraction, message)
+        if ctx is None:
+            return
         now = time.monotonic()
         if fraction < 1.0 and now - state["last"] < 0.5:
             return
@@ -38,6 +40,18 @@ def _make_progress(ctx):
         asyncio.run_coroutine_threadsafe(ctx.report_progress(round(fraction * 100, 1), 100, message), loop)
 
     return report
+
+
+async def _run(tool, video_path, ctx, work):
+    operation = activity.start(tool, Path(str(video_path)).name if video_path else None)
+    progress = _make_progress(ctx, operation)
+    try:
+        result = await asyncio.to_thread(work, progress)
+    except BaseException as error:
+        operation.finish(str(error) or type(error).__name__)
+        raise
+    operation.finish()
+    return result
 
 
 def _sub(report, low, high):
@@ -107,15 +121,15 @@ def _export_report(path, report_dir, speech, events):
 
 
 @mcp.tool()
-async def extract_audio(video_path: str) -> dict:
+async def extract_audio(video_path: str, ctx: Context = None) -> dict:
     """Extract the audio track of a video to a 16 kHz mono WAV file in the cache directory."""
 
-    def work():
+    def work(progress):
         path, video_hash = _prepare(video_path)
         out = media.extract_audio(path, video_hash)
         return {"audio_path": str(out), "duration": round(media.wav_duration(out), 2)}
 
-    return await asyncio.to_thread(work)
+    return await _run("extract_audio", video_path, ctx, work)
 
 
 @mcp.tool()
@@ -124,12 +138,11 @@ async def transcribe(video_path: str, language: str = "auto", model: str = "smal
     """Transcribe speech in a video with faster-whisper. Returns segments [{start, end, text}] in seconds.
     glossary is passed to Whisper as the initial prompt (domain terms); empty uses the default from TRANSCRIBATOR_GLOSSARY / TRANSCRIBATOR_GLOSSARY_FILE, if set, otherwise none."""
 
-    def work():
+    def work(progress):
         path, video_hash = _prepare(video_path)
         return stt.transcribe_video(path, video_hash, language, model, glossary, progress)
 
-    progress = _make_progress(ctx)
-    return await asyncio.to_thread(work)
+    return await _run("transcribe", video_path, ctx, work)
 
 
 @mcp.tool()
@@ -142,14 +155,13 @@ async def extract_keyframes(video_path: str, mode: str = "segments", interval: f
     mode='scene': frames where the picture changes abruptly (threshold = mean frame difference 0..1, min_gap seconds apart).
     mode='interval': one frame every `interval` seconds."""
 
-    def work():
+    def work(progress):
         path, video_hash = _prepare(video_path)
         frames, meta = _frames_for_mode(path, video_hash, mode, interval, threshold, min_gap,
                                         max_frames, image_format, max_width, language, model, glossary, progress)
         return {"mode": mode, "count": len(frames), "frames": frames, **meta}
 
-    progress = _make_progress(ctx)
-    return await asyncio.to_thread(work)
+    return await _run("extract_keyframes", video_path, ctx, work)
 
 
 @mcp.tool()
@@ -163,7 +175,7 @@ async def build_timeline(video_path: str, language: str = "auto", model: str = "
     and a Markdown report with embedded frames to report_path. If report_dir is set, a self-contained copy
     (<name>.timeline.md plus a frames folder with relative links) is also written there as exported_report."""
 
-    def work():
+    def work(progress):
         path, video_hash = _prepare(video_path)
         info = media.probe(path)
         if not info["has_video"]:
@@ -211,21 +223,20 @@ async def build_timeline(video_path: str, language: str = "auto", model: str = "
             result["events"] = events
         return result
 
-    progress = _make_progress(ctx)
-    return await asyncio.to_thread(work)
+    return await _run("build_timeline", video_path, ctx, work)
 
 
 @mcp.tool()
-async def cut_clip(video_path: str, start: str, end: str, kind: str = "audio") -> dict:
+async def cut_clip(video_path: str, start: str, end: str, kind: str = "audio", ctx: Context = None) -> dict:
     """Cut a clip between start and end (seconds, MM:SS or HH:MM:SS). kind='audio' gives a 16 kHz mono WAV,
     kind='video' gives an H.264/AAC MP4. Returns the file path."""
 
-    def work():
+    def work(progress):
         path, video_hash = _prepare(video_path)
         out = media.cut_clip(path, video_hash, parse_time(start), parse_time(end), kind)
         return {"clip_path": str(out), "kind": kind}
 
-    return await asyncio.to_thread(work)
+    return await _run("cut_clip", video_path, ctx, work)
 
 
 @mcp.tool()

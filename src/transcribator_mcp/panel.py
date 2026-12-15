@@ -9,7 +9,7 @@ from pathlib import Path
 
 import psutil
 
-from . import cache, transcribe
+from . import activity, cache, transcribe
 from .cache import log
 from .errors import TranscribatorError
 
@@ -53,6 +53,7 @@ def collect_status():
     return {
         "cache_dir": str(root),
         "model": transcribe.status(),
+        "activity": activity.snapshot(),
         "process_rss_mb": _mb(process.memory_info().rss),
         "system": {"available_mb": _mb(memory.available), "total_mb": _mb(memory.total)},
         "totals_mb": {
@@ -181,9 +182,11 @@ button:hover{background:#eee}button.danger{border-color:#b33;color:#b33}
 .muted{color:#777}.pill{display:inline-block;padding:2px 8px;border-radius:10px;background:#e6f2e6}.pill.off{background:#eee}.pill.busy{background:#fde9c8}
 .row{display:flex;gap:16px;flex-wrap:wrap}.row>div{flex:1;min-width:180px}.big{font-size:20px}
 #msg{position:fixed;bottom:16px;right:16px;background:#222;color:#fff;padding:8px 14px;border-radius:6px;display:none}
+.bar{height:10px;background:#e6e6e6;border-radius:5px;overflow:hidden;margin:6px 0 2px}.bar>div{height:100%;background:#3b7dd8;transition:width .4s}.op{padding:8px 0;border-bottom:1px solid #eee}.err{color:#b33}
 </style></head><body>
 <header>transcribator-mcp control panel</header>
 <main>
+<section><h2>Current operations</h2><div id="ops"></div></section>
 <section><h2>Whisper model</h2><div id="model"></div></section>
 <section><h2>Memory</h2><div class="row" id="memory"></div></section>
 <section><h2>Cache <span class="muted" id="cachedir"></span></h2><div class="row" id="totals"></div>
@@ -206,12 +209,15 @@ function render(s){
  let eta="";if(m.unload_at){const sec=Math.max(0,Math.round(m.unload_at-s.now));eta=" — unloads automatically in "+Math.floor(sec/60)+"m "+(sec%60)+"s"}
  $("model").innerHTML=loaded?`<span class="pill ${m.busy?"busy":""}">${m.busy?"working":"loaded"}</span> <b>${esc(loaded.name)}</b> (${esc(loaded.device)}, ${esc(loaded.compute_type)})${loaded.estimated_bytes?" ≈ "+(loaded.estimated_bytes/1073741824).toFixed(1)+" GB":""}${eta} <button onclick="unload()">Unload now</button>`:`<span class="pill off">not loaded</span> <span class="muted">idle unload after ${m.idle_seconds}s</span>`;
  $("memory").innerHTML=`<div><div class="muted">Server process</div><div class="big">${gb(s.process_rss_mb)}</div></div><div><div class="muted">System available</div><div class="big">${gb(s.system.available_mb)}</div></div><div><div class="muted">System total</div><div class="big">${gb(s.system.total_mb)}</div></div>`;
+ const fmt=t=>t==null?"":(t>=60?Math.floor(t/60)+"m "+Math.round(t%60)+"s":Math.round(t)+"s");
+ const act=s.activity;
+ $("ops").innerHTML=(act.active.length?act.active.map(o=>`<div class="op"><b>${esc(o.tool)}</b> <span class="muted">${esc(o.video)}</span><div class="bar"><div style="width:${o.percent}%"></div></div><span>${o.percent}% — ${esc(o.message)}</span> <span class="muted">elapsed ${fmt(o.elapsed)}${o.eta!=null?", about "+fmt(o.eta)+" left":""}</span></div>`).join(""):'<span class="muted">No operation running</span>')+(act.recent.length?'<table style="margin-top:10px"><tr><th>Recent</th><th>Video</th><th>Took</th><th>Result</th></tr>'+act.recent.map(r=>`<tr><td>${esc(r.tool)}</td><td>${esc(r.video)}</td><td>${fmt(r.seconds)}</td><td class="${r.error?"err":""}">${r.error?esc(r.error):"ok"}</td></tr>`).join("")+"</table>":"");
  $("cachedir").textContent=s.cache_dir;
  $("totals").innerHTML=Object.entries(s.totals_mb).map(([k,v])=>`<div><div class="muted">${k}</div><div class="big">${v>=1024?gb(v):v+" MB"}</div></div>`).join("");
  $("videos").innerHTML="<tr><th>Video</th><th>Size</th><th>Transcripts</th><th>Frames</th><th>Last used</th><th></th></tr>"+(s.videos.length?s.videos.map(v=>`<tr><td title="${esc(v.path)}">${esc(v.name)}</td><td>${v.mb} MB</td><td>${v.transcripts}</td><td>${v.frames}</td><td>${v.last_used?new Date(v.last_used*1000).toLocaleString():""}</td><td><button onclick="clearCache('video','${esc(v.id)}')">Delete</button></td></tr>`).join(""):'<tr><td colspan="6" class="muted">Nothing cached yet</td></tr>');
  $("models").innerHTML="<tr><th>Model</th><th>Size</th><th></th></tr>"+(s.models.length?s.models.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.mb} MB</td><td><button class="danger" onclick="clearCache('model','${esc(x.id)}')">Delete</button></td></tr>`).join(""):'<tr><td colspan="3" class="muted">No models downloaded</td></tr>');
 }
 async function load(){try{render(await (await fetch("/api/status")).json())}catch(e){}}
-load();setInterval(load,2000);
+load();setInterval(load,1000);
 </script></body></html>
 """
