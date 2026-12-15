@@ -1,4 +1,6 @@
+import gc
 import os
+import threading
 
 from . import cache, media
 from .cache import log
@@ -11,6 +13,59 @@ CHUNK_THRESHOLD_SECONDS = 900.0
 PROMPT_TAIL_CHARS = 200
 
 _MODELS = {}
+_STATE_LOCK = threading.Lock()
+_STATE = {"timer": None, "busy": 0}
+DEFAULT_IDLE_SECONDS = 300.0
+
+
+def idle_seconds():
+    raw = os.environ.get("TRANSCRIBATOR_MODEL_IDLE_SECONDS")
+    if raw is None or not raw.strip():
+        return DEFAULT_IDLE_SECONDS
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return DEFAULT_IDLE_SECONDS
+
+
+def unload_models():
+    with _STATE_LOCK:
+        if _STATE["busy"]:
+            _schedule_unload_locked()
+            return False
+        had = bool(_MODELS)
+        _MODELS.clear()
+        _STATE["timer"] = None
+    if had:
+        gc.collect()
+        log("Whisper model unloaded from memory")
+    return had
+
+
+def _schedule_unload_locked():
+    timer = _STATE["timer"]
+    if timer is not None:
+        timer.cancel()
+    timer = threading.Timer(idle_seconds(), unload_models)
+    timer.daemon = True
+    _STATE["timer"] = timer
+    timer.start()
+
+
+def _begin_use():
+    with _STATE_LOCK:
+        _STATE["busy"] += 1
+        timer = _STATE["timer"]
+        if timer is not None:
+            timer.cancel()
+            _STATE["timer"] = None
+
+
+def _end_use():
+    with _STATE_LOCK:
+        _STATE["busy"] -= 1
+        if not _STATE["busy"] and _MODELS:
+            _schedule_unload_locked()
 
 
 def device_settings():
@@ -98,6 +153,10 @@ def transcribe_video(path, video_hash, language="auto", model="small", glossary=
         log("Transcript served from cache")
         return cached
     wav_path = media.extract_audio(path, video_hash)
-    result = run_whisper(load_model(model), wav_path, language, prompt)
+    _begin_use()
+    try:
+        result = run_whisper(load_model(model), wav_path, language, prompt)
+    finally:
+        _end_use()
     cache.save_json(cache_path, result)
     return result

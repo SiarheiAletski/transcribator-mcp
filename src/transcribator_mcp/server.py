@@ -158,6 +158,13 @@ async def cut_clip(video_path: str, start: str, end: str, kind: str = "audio") -
     return await asyncio.to_thread(work)
 
 
+@mcp.tool()
+async def unload_model() -> dict:
+    """Free the Whisper model from memory now. It is reloaded automatically on the next transcription."""
+    unloaded = await asyncio.to_thread(stt.unload_models)
+    return {"unloaded": unloaded}
+
+
 def main():
     for stream in (sys.stderr,):
         try:

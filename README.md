@@ -14,6 +14,7 @@ MCP server (stdio) that gives Claude the **speech transcript** and **key frames*
 | `transcribe(video_path, language="auto", model="small", glossary="")` | Segments `[{start, end, text}]` in seconds. The glossary is passed to Whisper as `initial_prompt` (default: SMPTE, PGStudio, Workspace, Control Panel, LPM, Source Panel, timecode, drop frame). |
 | `extract_keyframes(video_path, mode="segments"\|"scene"\|"interval", ...)` | Saves frames as JPG/PNG and returns timestamps. `segments`: one frame at the start of each speech segment; `scene`: frames at abrupt visual changes (`threshold`, `min_gap`); `interval`: every `interval` seconds. Frames are decoded, so sparse codec I-frames do not matter. |
 | `extract_audio(video_path)` | 16 kHz mono WAV in the cache directory. |
+| `unload_model()` | Frees the Whisper model from RAM immediately (it also unloads itself after 5 idle minutes). The next transcription reloads it. |
 | `cut_clip(video_path, start, end, kind="audio"\|"video")` | Clip between `start` and `end` (seconds, `MM:SS` or `HH:MM:SS`); audio gives WAV, video gives H.264/AAC MP4. |
 
 ## Install and run
@@ -69,6 +70,7 @@ uvx transcribator-mcp --download-model small
 | --- | --- | --- |
 | `TRANSCRIBATOR_DEVICE` | `cpu` | faster-whisper device (`cpu`, `cuda`, `auto`). |
 | `TRANSCRIBATOR_COMPUTE_TYPE` | `int8` on CPU, `float16` otherwise | CTranslate2 compute type. |
+| `TRANSCRIBATOR_MODEL_IDLE_SECONDS` | `300` | Unload the Whisper model from RAM after this many idle seconds (any new transcription restarts the countdown); `0` unloads right after each call. |
 | `TRANSCRIBATOR_CACHE` | per-user cache dir | Override the cache location. |
 | `TRANSCRIBATOR_FFMPEG` | `ffmpeg` from `PATH` | Full path to the fallback ffmpeg binary. |
 
@@ -91,7 +93,7 @@ The code is written to be Windows-safe (`pathlib`, no shell, UTF-8 JSON) but has
 
 1. `uvx transcribator-mcp` starts and `claude mcp list` shows `transcribator` as connected.
 2. Paths with spaces and non-ASCII characters (`C:\Users\Имя\Videos\bug 1.mp4`) work in all tools.
-3. All five tools on a real recording; `build_timeline` frames open correctly.
+3. All tools on a real recording; `build_timeline` frames open correctly.
 4. First model download into `%LOCALAPPDATA%` (Hugging Face symlink warnings are harmless; antivirus may slow it down).
 5. Cache file replacement while a viewer holds a frame open (`os.replace` can fail on Windows if the file is locked).
 6. Fallback path: set `TRANSCRIBATOR_FFMPEG` and feed a file PyAV cannot open.

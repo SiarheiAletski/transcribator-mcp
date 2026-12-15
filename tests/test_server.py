@@ -19,4 +19,11 @@ def test_build_timeline_end_to_end_with_mocked_speech(sample_video, monkeypatch)
 
 def test_tools_registered():
     names = {t.name for t in asyncio.run(server.mcp.list_tools())}
-    assert names == {"extract_audio", "transcribe", "extract_keyframes", "build_timeline", "cut_clip"}
+    assert names == {"extract_audio", "transcribe", "extract_keyframes", "build_timeline", "cut_clip", "unload_model"}
+
+
+def test_unload_model_tool(monkeypatch):
+    monkeypatch.setattr(transcribe, "_MODELS", {("small", "cpu", "int8"): object()})
+    assert asyncio.run(server.unload_model()) == {"unloaded": True}
+    assert not transcribe._MODELS
+    assert asyncio.run(server.unload_model()) == {"unloaded": False}

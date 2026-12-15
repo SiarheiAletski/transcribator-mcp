@@ -127,5 +127,56 @@ def test_stdio_server_lists_tools_and_reports_errors(tmp_path):
                 return names, result
 
     names, result = asyncio.run(asyncio.wait_for(run(), 60))
-    assert names == {"extract_audio", "transcribe", "extract_keyframes", "build_timeline", "cut_clip"}
+    assert names == {"extract_audio", "transcribe", "extract_keyframes", "build_timeline", "cut_clip", "unload_model"}
     assert result.isError and "File not found" in result.content[0].text
+
+
+def test_model_unloads_after_idle(monkeypatch):
+    import time
+    import types
+
+    class Fake:
+        def __init__(self, name, **kwargs):
+            pass
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Fake))
+    monkeypatch.setattr(transcribe, "_MODELS", {})
+    monkeypatch.setenv("TRANSCRIBATOR_MODEL_IDLE_SECONDS", "0.2")
+    transcribe._begin_use()
+    transcribe.load_model("small")
+    transcribe._end_use()
+    assert transcribe._MODELS
+    time.sleep(0.6)
+    assert not transcribe._MODELS
+
+
+def test_new_use_cancels_pending_unload(monkeypatch):
+    import time
+    import types
+
+    class Fake:
+        def __init__(self, name, **kwargs):
+            pass
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Fake))
+    monkeypatch.setattr(transcribe, "_MODELS", {})
+    monkeypatch.setenv("TRANSCRIBATOR_MODEL_IDLE_SECONDS", "0.3")
+    transcribe._begin_use()
+    transcribe.load_model("small")
+    transcribe._end_use()
+    time.sleep(0.15)
+    transcribe._begin_use()
+    time.sleep(0.5)
+    assert transcribe._MODELS
+    transcribe._end_use()
+    time.sleep(0.6)
+    assert not transcribe._MODELS
+
+
+def test_idle_seconds_parsing(monkeypatch):
+    monkeypatch.delenv("TRANSCRIBATOR_MODEL_IDLE_SECONDS", raising=False)
+    assert transcribe.idle_seconds() == 300.0
+    monkeypatch.setenv("TRANSCRIBATOR_MODEL_IDLE_SECONDS", "0")
+    assert transcribe.idle_seconds() == 0.0
+    monkeypatch.setenv("TRANSCRIBATOR_MODEL_IDLE_SECONDS", "abc")
+    assert transcribe.idle_seconds() == 300.0
