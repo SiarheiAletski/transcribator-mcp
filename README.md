@@ -85,7 +85,23 @@ Logs go to stderr only; stdout is the MCP channel.
 
 ## Control panel
 
-With `TRANSCRIBATOR_PANEL=1` the server also serves a small web page on `http://127.0.0.1:8765/` (localhost only, no extra dependencies). It shows the loaded Whisper model, its idle-unload countdown, memory use, cache sizes, processed videos and downloaded models, and has buttons to unload the model, delete one video's cached data, clear frames/clips/all videos data, and delete a downloaded model. Changing actions require a per-run token and a local `Host` header. Each running server process (for example one per Claude session) has its own panel; with several processes the later ones use a free port, check the log line `Control panel: http://...`.
+A small local web page for watching and managing the server. It is off by default; enable it with `TRANSCRIBATOR_PANEL=1` (or the `--panel` flag) and open the URL printed to stderr (default `http://127.0.0.1:8765/`). It listens on `127.0.0.1` only and needs no extra dependencies.
+
+![Control panel with a loaded model](docs/images/panel-model-loaded.png)
+
+The page refreshes every 2 seconds and has five blocks:
+
+- **Whisper model**: whether a model is loaded (`loaded`, `working` while a transcription runs, or `not loaded`), its device and compute type, an estimate of its memory, and a countdown to the automatic idle unload. **Unload now** frees it immediately; the next transcription reloads it.
+- **Memory**: resident memory of the server process, free and total system memory.
+- **Cache**: location of the cache folder and size of videos data (audio, transcripts, scene scores), frames, clips and models. **Clear all frames**, **Clear all clips** and **Clear all videos data** remove those folders; downloaded models are never touched by these buttons.
+- **Processed videos**: every video the server has seen, with cached size, number of cached transcripts and frames, and last use; **Delete** removes the cached data of that one video (the original video file is never touched). Videos processed before the panel existed show as `(unknown file)` until they are used again.
+- **Downloaded models**: Whisper models in the cache with their disk size; **Delete** removes a model (it is downloaded again on next use).
+
+![Control panel after unloading the model](docs/images/panel-model-unloaded.png)
+
+Every delete asks for confirmation. Changing actions also require a per-run token embedded in the page and a local `Host` header, so other websites cannot trigger them. Each running server process (for example one per Claude session) has its own panel; if the port is busy, a free port is used, so check the log line `Control panel: http://...`.
+
+Example `.mcp.json` entry:
 
 ```json
 {
