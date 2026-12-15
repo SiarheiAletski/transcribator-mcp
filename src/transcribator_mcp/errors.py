@@ -1,0 +1,2 @@
+class TranscribatorError(Exception):
+    pass
