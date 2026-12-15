@@ -159,10 +159,37 @@ def extract_audio_range(path, out_path, start=None, end=None):
     return out_path
 
 
+def valid_wav(path):
+    try:
+        with wave.open(str(path), "rb") as wav:
+            return wav.getnframes() > 0
+    except (OSError, EOFError, wave.Error):
+        return False
+
+
+def valid_image(path):
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            image.verify()
+        return True
+    except Exception:
+        return False
+
+
+def valid_video(path):
+    try:
+        with av.open(str(path)) as container:
+            return bool(container.streams.video)
+    except PYAV_ERRORS:
+        return False
+
+
 def extract_audio(path, video_hash):
     out = cache.video_dir(video_hash) / "audio.wav"
     with cache.locked("audio", video_hash):
-        if out.exists():
+        if out.exists() and valid_wav(out):
             return out
         log(f"Extracting audio from {path.name}")
         return extract_audio_range(path, out)
@@ -329,7 +356,7 @@ def grab_frames(path, video_hash, times, max_width=1280, image_format="jpg"):
     for t in sorted(set(round(float(x), 2) for x in times)):
         items.append((t, out_dir / f"t{t:09.2f}.{image_format}"))
     with cache.locked("frames", video_hash):
-        todo = [(t, p) for t, p in items if not p.exists()]
+        todo = [(t, p) for t, p in items if not (p.exists() and valid_image(p))]
         if todo:
             log(f"Grabbing {len(todo)} frame(s) from {path.name}")
             try:
@@ -414,7 +441,7 @@ def cut_clip(path, video_hash, start, end, kind):
     out_dir = cache.subdir("clips")
     out = out_dir / f"{video_hash[:12]}-{start:.2f}-{end:.2f}-{kind}.{extension}"
     with cache.locked("clip", out.name):
-        if out.exists():
+        if out.exists() and (valid_wav(out) if kind == "audio" else valid_video(out)):
             return out
         log(f"Cutting {kind} clip {start:.2f}-{end:.2f}s from {path.name}")
         if kind == "audio":

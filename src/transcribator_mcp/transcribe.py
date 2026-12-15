@@ -32,6 +32,8 @@ def load_model(name):
         if key not in _MODELS:
             from faster_whisper import WhisperModel
 
+            _MODELS.clear()
+
             log(f"Loading Whisper model '{name}' ({device}, {compute}); the first run downloads it")
             try:
                 _MODELS[key] = WhisperModel(
@@ -60,22 +62,25 @@ def run_whisper(model, wav_path, language, prompt):
             window_end, keep_before = position + CHUNK_SECONDS + CHUNK_OVERLAP_SECONDS, position + CHUNK_SECONDS
         audio = media.read_wav_chunk(wav_path, position, window_end - position)
         tail = " ".join(s["text"] for s in segments[-3:])[-PROMPT_TAIL_CHARS:]
-        iterator, info = model.transcribe(
-            audio,
-            language=lang or detected,
-            initial_prompt=f"{prompt} {tail}".strip() if tail else prompt,
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 500},
-            beam_size=5,
-        )
-        detected = detected or info.language
         kept = []
-        for seg in iterator:
-            text = seg.text.strip()
-            start = position + seg.start
-            if not text or (keep_before is not None and start >= keep_before):
-                continue
-            kept.append({"start": round(start, 2), "end": round(position + seg.end, 2), "text": text})
+        try:
+            iterator, info = model.transcribe(
+                audio,
+                language=lang or detected,
+                initial_prompt=f"{prompt} {tail}".strip() if tail else prompt,
+                vad_filter=True,
+                vad_parameters={"min_silence_duration_ms": 500},
+                beam_size=5,
+            )
+            detected = detected or info.language
+            for seg in iterator:
+                text = seg.text.strip()
+                start = position + seg.start
+                if not text or (keep_before is not None and start >= keep_before):
+                    continue
+                kept.append({"start": round(start, 2), "end": round(position + seg.end, 2), "text": text})
+        except ValueError as error:
+            raise TranscribatorError(f"Whisper rejected the request (check the language code '{language}'): {error}") from error
         segments.extend(kept)
         log(f"Transcribed {min(window_end, duration):.0f}s of {duration:.0f}s")
         if keep_before is None:

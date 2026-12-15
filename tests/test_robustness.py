@@ -1,0 +1,131 @@
+import asyncio
+import shutil
+import sys
+import wave
+from pathlib import Path
+
+import pytest
+
+from transcribator_mcp import cache, media, transcribe
+from transcribator_mcp.errors import TranscribatorError
+
+
+def test_corrupt_cached_audio_is_rebuilt(sample_video):
+    path = cache.resolve_video(sample_video)
+    video_hash = cache.file_hash(path)
+    out = media.extract_audio(path, video_hash)
+    out.write_bytes(b"")
+    again = media.extract_audio(path, video_hash)
+    with wave.open(str(again), "rb") as wav:
+        assert wav.getnframes() > 0
+
+
+def test_corrupt_cached_frame_is_regrabbed(sample_video):
+    path = cache.resolve_video(sample_video)
+    video_hash = cache.file_hash(path)
+    frame = media.grab_frames(path, video_hash, [1.0])[0]["path"]
+    Path(frame).write_bytes(b"not an image")
+    media.grab_frames(path, video_hash, [1.0])
+    assert media.valid_image(frame)
+
+
+def test_corrupt_cached_clip_is_recut(sample_video):
+    path = cache.resolve_video(sample_video)
+    video_hash = cache.file_hash(path)
+    clip = media.cut_clip(path, video_hash, 1.0, 3.0, "audio")
+    clip.write_bytes(b"")
+    again = media.cut_clip(path, video_hash, 1.0, 3.0, "audio")
+    assert media.valid_wav(again)
+
+
+def test_only_latest_model_stays_loaded(monkeypatch):
+    import types
+
+    created = []
+
+    class Fake:
+        def __init__(self, name, **kwargs):
+            created.append(name)
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Fake))
+    monkeypatch.setattr(transcribe, "_MODELS", {})
+    transcribe.load_model("small")
+    transcribe.load_model("medium")
+    assert len(transcribe._MODELS) == 1
+    transcribe.load_model("small")
+    assert created == ["small", "medium", "small"]
+
+
+def test_invalid_language_gives_clear_error(monkeypatch):
+    class Model:
+        def transcribe(self, audio, **kwargs):
+            raise ValueError("is not a valid language code")
+
+    monkeypatch.setattr(transcribe.media, "wav_duration", lambda p: 10.0)
+    monkeypatch.setattr(transcribe.media, "read_wav_chunk", lambda p, s, n: [0.0] * 160)
+    with pytest.raises(TranscribatorError, match="language code 'russian'"):
+        transcribe.run_whisper(Model(), "x.wav", "russian", "g")
+
+
+def test_unicode_path_with_spaces(sample_video, tmp_path):
+    target = tmp_path / "Видео для теста №1.mp4"
+    shutil.copy(sample_video, target)
+    path = cache.resolve_video(str(target))
+    video_hash = cache.file_hash(path)
+    assert media.valid_wav(media.extract_audio(path, video_hash))
+    assert media.grab_frames(path, video_hash, [0.5])[0]["path"]
+    assert media.valid_video(media.cut_clip(path, video_hash, 1.0, 3.0, "video"))
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="system ffmpeg not installed")
+def test_ffmpeg_fallback_when_pyav_fails(sample_video, monkeypatch):
+    monkeypatch.setattr(media, "find_ffmpeg", lambda: shutil.which("ffmpeg"))
+
+    def boom(*args, **kwargs):
+        raise OSError("simulated PyAV failure")
+
+    monkeypatch.setattr(media, "_write_wav_pyav", boom)
+    monkeypatch.setattr(media, "_grab_pyav", boom)
+    monkeypatch.setattr(media, "_cut_video_pyav", boom)
+    monkeypatch.setattr(media, "_scene_scores_pyav", boom)
+    path = cache.resolve_video(sample_video)
+    video_hash = cache.file_hash(path)
+    assert media.valid_wav(media.extract_audio(path, video_hash))
+    frames = media.grab_frames(path, video_hash, [0.5, 3.0])
+    assert all(media.valid_image(f["path"]) for f in frames)
+    scores = media.scene_scores(path, video_hash)
+    assert len(media.pick_scenes(scores)) == 2
+    assert media.valid_video(media.cut_clip(path, video_hash, 1.0, 3.0, "video"))
+
+
+def test_no_ffmpeg_and_pyav_failure_gives_clear_error(sample_video, monkeypatch):
+    def boom(*args, **kwargs):
+        raise OSError("simulated PyAV failure")
+
+    monkeypatch.setattr(media, "_grab_pyav", boom)
+    path = cache.resolve_video(sample_video)
+    with pytest.raises(TranscribatorError, match="no system ffmpeg"):
+        media.grab_frames(path, cache.file_hash(path), [1.0])
+
+
+def test_stdio_server_lists_tools_and_reports_errors(tmp_path):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    async def run():
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "transcribator_mcp.server"],
+            env={"TRANSCRIBATOR_CACHE": str(tmp_path / "cache"), "PYTHONPATH": str(Path(__file__).parent.parent / "src"),
+                 "PATH": __import__("os").environ.get("PATH", "")},
+        )
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                names = {t.name for t in (await session.list_tools()).tools}
+                result = await session.call_tool("extract_audio", {"video_path": str(tmp_path / "нет.mp4")})
+                return names, result
+
+    names, result = asyncio.run(asyncio.wait_for(run(), 60))
+    assert names == {"extract_audio", "transcribe", "extract_keyframes", "build_timeline", "cut_clip"}
+    assert result.isError and "File not found" in result.content[0].text
