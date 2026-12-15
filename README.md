@@ -73,12 +73,17 @@ uvx transcribator-mcp --download-model small
 | `TRANSCRIBATOR_MODEL_IDLE_SECONDS` | `300` | Unload the Whisper model from RAM after this many idle seconds (any new transcription restarts the countdown); `0` unloads right after each call. |
 | `TRANSCRIBATOR_GLOSSARY` | empty | Default glossary (comma-separated terms) used when `glossary` is not passed. |
 | `TRANSCRIBATOR_GLOSSARY_FILE` | empty | Absolute path to a UTF-8 text file with the default glossary (used if `TRANSCRIBATOR_GLOSSARY` is empty). |
+| `TRANSCRIBATOR_SKIP_MEMORY_CHECK` | unset | Set to `1` to skip the free-memory check done before loading a Whisper model on CPU. |
 | `TRANSCRIBATOR_CACHE` | per-user cache dir | Override the cache location. |
 | `TRANSCRIBATOR_FFMPEG` | `ffmpeg` from `PATH` | Full path to the fallback ffmpeg binary. |
 
 Default cache location (`transcribator-mcp` folder): `~/Library/Caches/transcribator-mcp` on macOS, `%LOCALAPPDATA%\transcribator-mcp\Cache` on Windows. It holds models, audio, transcripts, frames and clips; delete it any time.
 
 Logs go to stderr only; stdout is the MCP channel.
+
+## Memory
+
+Before a model is loaded on CPU, the server compares an estimate of its size (int8: tiny 0.3 GB, base 0.4, small 0.9, medium 1.5, large 3.0; larger for float16/float32, plus a 30% margin) with the free memory reported by `psutil`, and returns a clear error if it will not fit. Only `small` (0.8 GB) and `medium` (1.4 GB) were measured on macOS; the other sizes are estimates. Unknown model names are not checked.
 
 ## Development
 

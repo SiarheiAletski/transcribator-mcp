@@ -3,6 +3,8 @@ import os
 import threading
 from pathlib import Path
 
+import psutil
+
 from . import cache, media
 from .cache import log
 from .errors import TranscribatorError
@@ -18,6 +20,15 @@ _STATE_LOCK = threading.Lock()
 _STATE = {"timer": None, "busy": 0, "generation": 0}
 _RUN_LOCK = threading.Lock()
 DEFAULT_IDLE_SECONDS = 300.0
+MODEL_INT8_GB = {
+    "tiny": 0.3, "tiny.en": 0.3, "base": 0.4, "base.en": 0.4,
+    "small": 0.9, "small.en": 0.9, "medium": 1.5, "medium.en": 1.5,
+    "large-v1": 3.0, "large-v2": 3.0, "large-v3": 3.0, "large": 3.0,
+    "large-v3-turbo": 1.6, "turbo": 1.6,
+}
+COMPUTE_FACTOR = {"int8": 1.0, "int8_float16": 1.0, "int8_float32": 1.0, "int16": 2.0, "float16": 2.0, "bfloat16": 2.0, "float32": 4.0}
+MEMORY_MARGIN = 1.3
+GB = 1024 ** 3
 
 
 def idle_seconds():
@@ -86,6 +97,31 @@ def model_dir():
     return cache.subdir("models")
 
 
+def estimate_model_bytes(name, compute):
+    base = MODEL_INT8_GB.get(name)
+    if base is None:
+        return None
+    return int(base * COMPUTE_FACTOR.get(compute, 1.0) * GB)
+
+
+def check_memory(name, device, compute):
+    if os.environ.get("TRANSCRIBATOR_SKIP_MEMORY_CHECK", "").strip().lower() in ("1", "true", "yes"):
+        return
+    if device != "cpu":
+        return
+    needed = estimate_model_bytes(name, compute)
+    if needed is None:
+        return
+    freed = sum(estimate_model_bytes(n, c) or 0 for n, _, c in _MODELS)
+    available = psutil.virtual_memory().available + freed
+    if needed * MEMORY_MARGIN > available:
+        raise TranscribatorError(
+            f"Not enough free memory for Whisper model '{name}' ({compute}): needs about "
+            f"{needed / GB:.1f} GB (+{int((MEMORY_MARGIN - 1) * 100)}% margin), available about {available / GB:.1f} GB. "
+            f"Close other applications, use a smaller model, or set TRANSCRIBATOR_SKIP_MEMORY_CHECK=1 to try anyway."
+        )
+
+
 def load_model(name):
     device, compute = device_settings()
     key = (name, device, compute)
@@ -93,6 +129,7 @@ def load_model(name):
         if key not in _MODELS:
             from faster_whisper import WhisperModel
 
+            check_memory(name, device, compute)
             _MODELS.clear()
 
             log(f"Loading Whisper model '{name}' ({device}, {compute}); the first run downloads it")

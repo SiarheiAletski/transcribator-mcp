@@ -12,6 +12,7 @@ dependencies = [
     "numpy>=1.26",
     "pillow>=10.0",
     "platformdirs>=4.0",
+    "psutil>=7.2.2",
 ]
 
 [project.scripts]

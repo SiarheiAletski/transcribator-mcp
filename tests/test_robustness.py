@@ -250,3 +250,58 @@ def test_build_timeline_without_audio(silent_video):
     assert result["speech_segments"] == 0
     assert result["scene_changes"] == 2
     assert "scene change" in result["markdown"]
+
+
+def _fake_whisper(monkeypatch):
+    import types
+
+    class Fake:
+        def __init__(self, name, **kwargs):
+            pass
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=Fake))
+    monkeypatch.setattr(transcribe, "_MODELS", {})
+
+
+def _set_available(monkeypatch, gb):
+    import types
+
+    monkeypatch.setattr(transcribe.psutil, "virtual_memory", lambda: types.SimpleNamespace(available=int(gb * transcribe.GB)))
+
+
+def test_memory_check_blocks_model_that_does_not_fit(monkeypatch):
+    _fake_whisper(monkeypatch)
+    monkeypatch.delenv("TRANSCRIBATOR_SKIP_MEMORY_CHECK", raising=False)
+    monkeypatch.delenv("TRANSCRIBATOR_DEVICE", raising=False)
+    _set_available(monkeypatch, 1.0)
+    with pytest.raises(TranscribatorError, match="Not enough free memory.*'medium'"):
+        transcribe.load_model("medium")
+    assert not transcribe._MODELS
+
+
+def test_memory_check_allows_model_that_fits(monkeypatch):
+    _fake_whisper(monkeypatch)
+    monkeypatch.delenv("TRANSCRIBATOR_SKIP_MEMORY_CHECK", raising=False)
+    _set_available(monkeypatch, 8.0)
+    assert transcribe.load_model("medium") is not None
+
+
+def test_memory_check_counts_memory_of_model_being_replaced(monkeypatch):
+    _fake_whisper(monkeypatch)
+    monkeypatch.delenv("TRANSCRIBATOR_SKIP_MEMORY_CHECK", raising=False)
+    monkeypatch.delenv("TRANSCRIBATOR_DEVICE", raising=False)
+    monkeypatch.delenv("TRANSCRIBATOR_COMPUTE_TYPE", raising=False)
+    _set_available(monkeypatch, 2.0)
+    transcribe.load_model("small")
+    _set_available(monkeypatch, 1.2)
+    transcribe.load_model("medium")
+    assert list(transcribe._MODELS)[0][0] == "medium"
+
+
+def test_memory_check_can_be_skipped_and_ignores_unknown_models(monkeypatch):
+    _fake_whisper(monkeypatch)
+    _set_available(monkeypatch, 0.1)
+    monkeypatch.setenv("TRANSCRIBATOR_SKIP_MEMORY_CHECK", "1")
+    assert transcribe.load_model("large-v3") is not None
+    monkeypatch.delenv("TRANSCRIBATOR_SKIP_MEMORY_CHECK")
+    assert transcribe.load_model("someone/custom-model") is not None
